@@ -1,0 +1,15 @@
+# Local secrets: the real database password lives here (copy config.example.php)
+config.local.php
+
+# Runtime data: PHP sessions and uploaded photos (created automatically)
+var/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Logs
+*.log
