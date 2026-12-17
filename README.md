@@ -5,7 +5,7 @@ One account for two campus services:
 - **CampusBites**: students sell homemade food to other students.
 - **CivicFix**: students report campus problems (coming later).
 
-Built so far: homepage, login / sign-up, admin sign-in with role-based access, **Seller Registration & Verification** (USER 1:1 SELLER_PROFILE; an admin approves or rejects, which grants or removes the `seller` role in HAS_ROLE), **Food browsing** (`/food`, for everyone: students and sellers alike) with filters and allergen-safe browsing, **Seller Menu Management & Daily Listings** (`/menu`, approved sellers only; what they publish appears on `/food`) and **CivicFix issue reporting** (`/civicfix`).
+Built so far: homepage, login / sign-up, admin sign-in with role-based access, **Seller Registration & Verification** (USER 1:1 SELLER_PROFILE; an admin approves or rejects, which grants or removes the `seller` role in HAS_ROLE), **Food browsing** (`/food`, for signed-in students and sellers; guests are sent to sign in) with filters and allergen-safe browsing, **Seller Menu Management & Daily Listings** (`/menu`, approved sellers only; what they publish appears on `/food`) and **CivicFix issue reporting** (`/civicfix`).
 
 **Stack**
 - **Backend:** plain PHP 8 with no framework.
@@ -45,7 +45,7 @@ campus_platform_php/
 │   ├── init_db.php             (re)builds the database from schema.sql
 │   ├── migrate_menu_photos.php adds the menu_item_image table to an existing database (create-only)
 │   └── seed_civicfix_demo.php  adds 5 demo CivicFix issues + photos (insert-only, idempotent)
-├── tests/e2e_check.php         215 end-to-end checks on a throwaway database
+├── tests/e2e_check.php         218 end-to-end checks on a throwaway database
 ├── config.example.php          copy to config.local.php (git-ignored)
 └── var/                        sessions/ and uploads/civicfix/ (created automatically, 0700)
 ```
@@ -107,7 +107,7 @@ Open http://127.0.0.1:8080.
 php tests/e2e_check.php
 ```
 
-The script creates a throwaway database `campus_platform_e2e`, loads `schema.sql`, starts two copies of the app (ports 8765 and 8766), runs **215 checks** over real HTTP, then stops the servers and drops the database. Your `campus_platform` data is never touched. It exits with code 1 if any check fails, or if the server logged a PHP warning.
+The script creates a throwaway database `campus_platform_e2e`, loads `schema.sql`, starts two copies of the app (ports 8765 and 8766), runs **218 checks** over real HTTP, then stops the servers and drops the database. Your `campus_platform` data is never touched. It exits with code 1 if any check fails, or if the server logged a PHP warning.
 
 | Group | Checks |
 |---|---|
@@ -118,8 +118,8 @@ The script creates a throwaway database `campus_platform_e2e`, loads `schema.sql
 | Rate limiting | 10 |
 | CivicFix: reports, photo uploads, feed filters, image route | 35 |
 | Seller menu: items, allergens, daily listings, ownership (IDOR), access, CSRF, validation | 47 |
-| Browse food: users and sellers browse, filters, allergy hiding, menu → /food link-up | 16 |
-| Dish photos: upload, limits, real-type check, ownership, serving, cleanup | 24 |
+| Browse food: sign-in required, users and sellers browse, filters, allergy hiding, menu → /food link-up | 18 |
+| Dish photos: upload, limits, real-type check, ownership, serving, cleanup | 25 |
 | Schema: RESTRICT rules and CHECK constraints | 16 |
 
 ### Settings
@@ -254,7 +254,7 @@ Router files never contain SQL. They call the `*Queries` classes inside `transac
 **Dish photos** (`features/menu_management/photos.php` + `menu_item_image`)
 - **Adding photos:** sellers attach up to 3 photos per dish (`photos[]`) on the add and edit forms, and remove them one at a time on the edit page. The checks are the same as CivicFix's: every file is checked before any is written (`is_uploaded_file()`, 5 MB each, real type from `finfo_file()`: JPEG, PNG or WebP).
 - **Storage:** files go to `var/uploads/menu/` (0700 folder, 0600 files) under random names. If the database save fails, the stored files are deleted again. Deleting a dish deletes its photo files after the commit.
-- **Serving:** `GET /menu/photos/{id}` is public, like `/food`, but only for dishes of Approved sellers (or the seller's own). It checks the stored name pattern and `realpath()`, then sends `Content-Type`, `nosniff` and `Content-Length`.
+- **Serving:** `GET /menu/photos/{id}` needs sign-in, like `/food`, and serves only for dishes of Approved sellers (or the seller's own). It checks the stored name pattern and `realpath()`, then sends `Content-Type`, `nosniff` and `Content-Length`.
 - **Where they show:** `/food` cards show the dish's first photo, the dish page shows all of them, and My Menu shows a thumbnail per dish.
 - **Existing databases:** run `php db/migrate_menu_photos.php` once to add the `menu_item_image` table without rebuilding anything.
 

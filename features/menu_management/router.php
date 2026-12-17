@@ -14,7 +14,7 @@
  *   POST /menu/listings/{listing_id}/edit     update price, stock, pickup point, cut-off
  *   POST /menu/listings/{listing_id}/delete   delete it (refused once it has orders)
  *   POST /menu/{item_id}/photos/{image_id}/delete   remove one photo of my dish
- *   GET  /menu/photos/{image_id}              a dish photo (anyone; approved sellers' dishes only)
+ *   GET  /menu/photos/{image_id}              a dish photo (signed in; approved sellers' dishes only)
  *
  * Photos: up to MenuPhotos::MAX_PER_ITEM per dish, sent as photos[] with
  * the add and edit forms. All are checked before any is stored; stored
@@ -473,8 +473,8 @@ $router->post('/menu/{item_id}/photos/{image_id}/delete', function (array $param
 
 // Public, like /food: a photo of an approved seller's dish (or of my own).
 $router->get('/menu/photos/{image_id}', function (array $params): void {
-    $user = current_user();
-    $photo = transaction(fn (PDO $db) => MenuQueries::findPublicPhoto($db, $params['image_id'], $user['user_id'] ?? null));
+    $user = require_login();  // like /food, photos are for signed-in users
+    $photo = transaction(fn (PDO $db) => MenuQueries::findPublicPhoto($db, $params['image_id'], $user['user_id']));
 
     // Serve only names we generate, and only from inside the upload folder.
     $path = $photo !== null ? MenuPhotos::pathFor($photo['image_path']) : null;

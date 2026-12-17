@@ -52,9 +52,8 @@ $isSeller = $user && in_array('seller', $user['roles'], true);
       <p class="muted"><?= e(plural($summary['approved_sellers'], 'approved seller')) ?> ·
         <?= e($summary['food_categories']) ?> food categories · <?= e($summary['pickup_points']) ?> pickup points</p>
     <?php endif; ?>
-    <p><a href="/food">Browse today's food →</a></p>
-
     <?php if ($user): ?>
+      <p><a href="/food">Browse today's food →</a></p>
       <?php if ($isSeller): ?>
         <p>You are an approved seller. <a href="/menu">Manage my menu and daily listings →</a></p>
       <?php elseif ($my_seller_status === 'Pending'): ?>

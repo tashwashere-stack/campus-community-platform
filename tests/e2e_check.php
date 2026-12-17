@@ -789,7 +789,11 @@ function run_checks(PDO $db, string $sessionDir, string $uploadDir): void
     echo "\n-- Browse food: every user and seller sees approved sellers' open listings --\n";
     $listed = fn (array $r, string $dish): bool => (bool) preg_match('#<a href="/food/\d+">' . preg_quote($dish, '#') . '</a>#', $r['body']);
     $guest = new Client();
-    foreach (['guest' => $guest, 'student' => $stu, 'pending seller (rahim)' => $pending, 'approved seller (karim)' => $karim] as $who => $client) {
+    check('signed out: GET /food -> sign-in', $guest->get('/food', false)['location'] === '/login?next=%2Ffood');
+    check('signed out: GET /food/{id} -> sign-in', str_starts_with($guest->get('/food/1', false)['location'], '/login'));
+    $home = $guest->get('/')['body'];
+    check('signed out: no Browse Food link in the nav or on the homepage', !str_contains($home, 'href="/food"'));
+    foreach (['student' => $stu, 'pending seller (rahim)' => $pending, 'approved seller (karim)' => $karim] as $who => $client) {
         $r = $client->get('/food');
         check("{$who}: GET /food -> 200 with open listings", $r['status'] === 200 && $listed($r, 'Chicken Biryani'));
     }
@@ -829,7 +833,7 @@ function run_checks(PDO $db, string $sessionDir, string $uploadDir): void
     check('re-approved: listings are back', $listed($stu->get('/food'), 'Chicken Biryani'));
 
     // ======================= Dish photos ======================================
-    echo "\n-- Dish photos: sellers add them on /menu, everyone sees them on /food --\n";
+    echo "\n-- Dish photos: sellers add them on /menu, signed-in users see them on /food --\n";
     $menuDir = dirname($uploadDir) . '/menu_uploads';
     $menuFiles = fn (): int => count(glob("{$menuDir}/*") ?: []);
     $photoRows = fn (?int $item = null): int => $item === null
@@ -853,11 +857,12 @@ function run_checks(PDO $db, string $sessionDir, string $uploadDir): void
     $body = $karim->get('/menu')['body'];
     check('My Menu shows the dish thumbnail', str_contains($body, 'src="/menu/photos/' . $stored['image_id'] . '"'));
 
-    $r = $guest->get('/menu/photos/' . $stored['image_id']);
-    check('photo URL (even signed out) -> 200, image/png, nosniff, exact bytes', $r['status'] === 200
+    check('signed out: photo URL -> sign-in', str_starts_with($guest->get('/menu/photos/' . $stored['image_id'], false)['location'], '/login'));
+    $r = $stu->get('/menu/photos/' . $stored['image_id']);
+    check('photo URL (signed in) -> 200, image/png, nosniff, exact bytes', $r['status'] === 200
           && ($r['headers']['content-type'][0] ?? '') === 'image/png' && ($r['headers']['x-content-type-options'][0] ?? '') === 'nosniff'
           && $r['body'] === file_get_contents($png('c1.png')));
-    check('unknown photo id -> 404', $guest->get('/menu/photos/999999')['status'] === 404);
+    check('unknown photo id -> 404', $stu->get('/menu/photos/999999')['status'] === 404);
 
     // Listed: the cover photo on /food and the gallery on the dish page.
     $karim->submit('/menu/listings', $listingFields(['item_id' => $chotpoti, 'unit_price' => '40', 'available_quantity' => '8']));
@@ -901,7 +906,7 @@ function run_checks(PDO $db, string $sessionDir, string $uploadDir): void
     $r = $karim->submit("/menu/{$chotpoti}/photos/{$stored['image_id']}/delete");
     check('Karim removes a photo -> row and file gone', has_flash($r, 'Photo removed') && $photoRows($chotpoti) === 2
           && $menuFiles() === $filesBefore - 1 && !is_file("{$menuDir}/{$stored['image_path']}"));
-    check('the removed photo\'s URL -> 404', $guest->get('/menu/photos/' . $stored['image_id'])['status'] === 404);
+    check('the removed photo\'s URL -> 404', $stu->get('/menu/photos/' . $stored['image_id'])['status'] === 404);
 
     // Unapproved seller: photos hidden from others, still visible to themself.
     $nextPhoto = (int) $id('SELECT MIN(image_id) FROM menu_item_image WHERE item_id = ?', [$chotpoti]);

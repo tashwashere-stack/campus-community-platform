@@ -22,8 +22,8 @@
     <nav>
       <!-- The menu changes with who is signed in and which roles they hold. -->
       <a href="/">Home</a>
-      <a href="/food">Browse Food</a>
       <?php if ($user): ?>
+        <a href="/food">Browse Food</a>
         <a href="/civicfix">CivicFix</a>
         <?php if (in_array('seller', $user['roles'], true)): ?>
           <a href="/menu">My Menu</a>

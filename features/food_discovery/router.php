@@ -4,10 +4,10 @@
  * ----------------------------------
  * Food Discovery, Multi-Filtering & Allergen-Safe Browsing (CampusBites).
  *
- *   GET  /food                  open listings + filter form (anyone)
+ *   GET  /food                  open listings + filter form (signed in)
  *                               ?keyword= &category_id= &seller_id= &pickup_id=
  *                               &area_id= &min_price= &max_price= &hide_allergens=1
- *   GET  /food/{listing_id}     one listing in full (anyone; 404 if unknown)
+ *   GET  /food/{listing_id}     one listing in full (signed in; 404 if unknown)
  *   POST /food/allergies        save my allergies to HAS_ALLERGY (signed in)
  *
  * @var Router $router  (created in public/index.php)
@@ -114,15 +114,12 @@ function food_no_filters(): array
 // Browse
 // ---------------------------------------------------------------------------
 $router->get('/food', function (): void {
+    require_login();  // browsing is for signed-in users and sellers only
     [$filters, $form, $errors] = food_read_filters();
 
     foreach ($errors as $message) {
         flash($message, 'error');
     }
-    if ($filters['hide_allergens'] && current_user() === null) {
-        flash('Sign in and save your allergies to hide dishes that contain them.', 'info');
-    }
-
     // Invalid fields were ignored; the page still shows the other results.
     food_render_browse($filters, $form, $errors ? 400 : 200);
 });
@@ -131,7 +128,7 @@ $router->get('/food', function (): void {
 // One listing
 // ---------------------------------------------------------------------------
 $router->get('/food/{listing_id}', function (array $params): void {
-    $user = current_user();
+    $user = require_login();
     $listing = transaction(fn (PDO $db) => FoodDiscoveryQueries::findListing(
         $db, $params['listing_id'], $user['user_id'] ?? null));
 
