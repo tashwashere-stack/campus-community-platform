@@ -3,13 +3,15 @@
  * features/civicfix/router.php
  * ----------------------------
  * CivicFix issue reporting, multi-photo upload and the issue feed.
- * Every route needs a signed-in user (require_login()).
+ * Every route needs a signed-in user (require_login()); deleting an issue
+ * needs an admin (require_admin()).
  *
  *   GET  /civicfix                     issue feed; ?status= &category_id= &area_id= &mine=1
  *   GET  /civicfix/new                 report form
  *   POST /civicfix/new                 save issue_report + issue_image rows, photos to disk
  *   GET  /civicfix/{issue_id}          one issue with its photos
  *   GET  /civicfix/images/{image_id}   stream one stored photo
+ *   POST /civicfix/{issue_id}/delete   delete an issue and its photos (admins only)
  *
  * @var Router $router  (created in public/index.php)
  */
@@ -248,4 +250,22 @@ $router->get('/civicfix/images/{image_id}', function (array $params): void {
     header('Cache-Control: private, max-age=3600');
     readfile($path);
     exit;  // nothing else may be added to the image bytes
+});
+
+// ---------------------------------------------------------------------------
+// Delete an issue (admins only). The rows go in one transaction; the photo
+// files are removed only after it commits, so a failed delete loses nothing.
+// ---------------------------------------------------------------------------
+$router->post('/civicfix/{issue_id}/delete', function (array $params): void {
+    check_csrf();      // refuse forged form posts before any SQL
+    require_admin();   // fresh role check: signed out -> /admin/login, not admin -> 403
+
+    $files = transaction(fn (PDO $db) => CivicFixQueries::deleteIssue($db, $params['issue_id']));
+    if ($files === null) {
+        throw new HttpError(404);
+    }
+    CivicFixUploads::remove($files);
+
+    flash("Issue #{$params['issue_id']} was deleted.", 'success');
+    redirect('/civicfix');
 });

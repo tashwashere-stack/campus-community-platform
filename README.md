@@ -5,7 +5,7 @@ One account for two campus services:
 - **CampusBites**: students sell homemade food to other students.
 - **CivicFix**: students report campus problems (coming later).
 
-Built so far: homepage, login / sign-up, admin sign-in with role-based access, **Seller Registration & Verification** (USER 1:1 SELLER_PROFILE; an admin approves or rejects, which grants or removes the `seller` role in HAS_ROLE), **Food browsing** (`/food`, for signed-in students and sellers; guests are sent to sign in) with filters and allergen-safe browsing, **Seller Menu Management & Daily Listings** (`/menu`, approved sellers only; what they publish appears on `/food`) and **CivicFix issue reporting** (`/civicfix`).
+Built so far: homepage, login / sign-up, admin sign-in with role-based access, **Seller Registration & Verification** (USER 1:1 SELLER_PROFILE; an admin approves or rejects, which grants or removes the `seller` role in HAS_ROLE), **Food browsing** (`/food`, for signed-in students and sellers; guests are sent to sign in) with filters and allergen-safe browsing, **Seller Menu Management & Daily Listings** (`/menu`, approved sellers only; what they publish appears on `/food`) and **CivicFix issue reporting** (`/civicfix`; admins can delete any issue).
 
 **Stack**
 - **Backend:** plain PHP 8 with no framework.
@@ -45,7 +45,7 @@ campus_platform_php/
 │   ├── init_db.php             (re)builds the database from schema.sql
 │   ├── migrate_menu_photos.php adds the menu_item_image table to an existing database (create-only)
 │   └── seed_civicfix_demo.php  adds 5 demo CivicFix issues + photos (insert-only, idempotent)
-├── tests/e2e_check.php         218 end-to-end checks on a throwaway database
+├── tests/e2e_check.php         231 end-to-end checks on a throwaway database
 ├── config.example.php          copy to config.local.php (git-ignored)
 └── var/                        sessions/ and uploads/civicfix/ (created automatically, 0700)
 ```
@@ -107,7 +107,7 @@ Open http://127.0.0.1:8080.
 php tests/e2e_check.php
 ```
 
-The script creates a throwaway database `campus_platform_e2e`, loads `schema.sql`, starts two copies of the app (ports 8765 and 8766), runs **218 checks** over real HTTP, then stops the servers and drops the database. Your `campus_platform` data is never touched. It exits with code 1 if any check fails, or if the server logged a PHP warning.
+The script creates a throwaway database `campus_platform_e2e`, loads `schema.sql`, starts two copies of the app (ports 8765 and 8766), runs **231 checks** over real HTTP, then stops the servers and drops the database. Your `campus_platform` data is never touched. It exits with code 1 if any check fails, or if the server logged a PHP warning.
 
 | Group | Checks |
 |---|---|
@@ -116,7 +116,7 @@ The script creates a throwaway database `campus_platform_e2e`, loads `schema.sql
 | Sessions, cookies and headers | 17 |
 | Input handling: injection, escaping, validation | 5 |
 | Rate limiting | 10 |
-| CivicFix: reports, photo uploads, feed filters, image route | 35 |
+| CivicFix: reports, photo uploads, feed filters, image route, admin-only delete | 48 |
 | Seller menu: items, allergens, daily listings, ownership (IDOR), access, CSRF, validation | 47 |
 | Browse food: sign-in required, users and sellers browse, filters, allergy hiding, menu → /food link-up | 18 |
 | Dish photos: upload, limits, real-type check, ownership, serving, cleanup | 25 |
@@ -193,7 +193,7 @@ Router files never contain SQL. They call the `*Queries` classes inside `transac
 | seller_registration | seller_profile, users, role | seller_profile, has_role |
 | menu_management | seller_profile, menu_item, food_category, filters, allergen, daily_listing, pickup_point, campus_area, menu_item_image | menu_item, filters, daily_listing, menu_item_image |
 | food_discovery | daily_listing, menu_item, food_category, seller_profile, users, pickup_point, campus_area, filters, allergen, has_allergy | has_allergy |
-| civicfix | issue_report, issue_image, issue_category, campus_area, users | issue_report, issue_image |
+| civicfix | issue_report, issue_image, issue_category, campus_area, users | issue_report, issue_image (delete also cascades to assignment, status_history, resolution, issue_feedback) |
 
 ### Walkthrough: approving or rejecting a seller (one transaction)
 
@@ -262,6 +262,7 @@ Router files never contain SQL. They call the `*Queries` classes inside `transac
 - `listIssues`: the feed, newest first, joining category, area and reporter. Scalar sub-queries add the first photo's id (`MIN(image_id)`) and the photo count. Fixed `AND ... ?` lines add the status, category, area and "mine" (`user_id`) filters.
 - `findIssue`, `listImageIds`, `findImage`: the detail page and the image route.
 - `createIssue`: leaves `status` and `created_at` to the column defaults (`'Open'`, now). `createIssueWithStatus` is used only by the seed script.
+- `deleteIssue`: locks the issue row (`SELECT ... FOR UPDATE`), reads its photo filenames, then runs one `DELETE FROM issue_report`. Every CivicFix child table uses `ON DELETE CASCADE`, so its photos, assignments, status history, resolution and feedback rows go with it. Returns the filenames (or null if there is no such issue).
 - `addImage`: stores only the random filename. `listCategories`, `listAreas`, `categoryExists`, `areaExists`, and the `find...By...` / `issueTitleExists` lookups serve the form and the seed script.
 
 **CivicFix photo uploads** (`features/civicfix/uploads.php` + router)
@@ -269,6 +270,7 @@ Router files never contain SQL. They call the `*Queries` classes inside `transac
 - **Storage:** files go outside `public/` in `var/uploads/civicfix/`, as `bin2hex(random_bytes(16))` + extension, with mode 0600. If the database insert fails, the moved files are deleted again.
 - **Serving:** `GET /civicfix/images/{id}` streams a file only if its stored name matches `^[a-f0-9]{32}\.(jpg|png|webp)$` and `realpath()` stays inside the folder. It sends `Content-Type` from the extension, plus `nosniff` and `Content-Length`.
 - **PHP limits:** PHP's default upload limit is 2 MB per file and 8 MB per form, hence the `-d upload_max_filesize=5M -d post_max_size=26M` flags in the run command. A form larger than 26 MB arrives empty and is refused as "Form expired".
+- **Admin delete:** `POST /civicfix/{id}/delete` runs `check_csrf()`, then `require_admin()` (signed out: `/admin/login`; not an admin: 403, even for the reporter). Rows are deleted in one transaction, and the photo files are removed only after it commits. Admins see a Delete button, with a confirm prompt, on the issue page and on each feed row.
 - **Statuses:** `issue_report.status` has no CHECK constraint, only `DEFAULT 'Open'`. The app uses the fixed list `Open`, `In Progress` and `Resolved` (`CivicFixQueries::STATUSES`).
 
 ---

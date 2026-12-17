@@ -4,6 +4,7 @@
  *   $issues      rows from CivicFixQueries::listIssues() (with first_image_id, image_count)
  *   $categories, $areas, $statuses   filter options
  *   $filters     the filters in effect (null = all); $mine = "My reports" tab
+ * Admins also get a Delete button on each issue.
  */
 $title = 'CivicFix issues · Campus Community Platform';
 $statusClass = fn (string $s): string => match ($s) {
@@ -11,6 +12,7 @@ $statusClass = fn (string $s): string => match ($s) {
     'In Progress' => 'status-progress',
     default       => 'status-pending',
 };
+$isAdmin = in_array('admin', $user['roles'], true);
 $isFiltered = $filters['status'] !== null || $filters['category_id'] !== null || $filters['area_id'] !== null;
 ?>
 <p class="eyebrow">CivicFix</p>
@@ -83,6 +85,13 @@ $isFiltered = $filters['status'] !== null || $filters['category_id'] !== null ||
           on <?= e(format_date($issue['created_at'], 'd M Y, H:i')) ?>
           <?php if ($issue['image_count'] > 0): ?> · <?= e(plural($issue['image_count'], 'photo')) ?><?php endif; ?>
         </p>
+        <?php if ($isAdmin): ?>
+          <form method="post" action="/civicfix/<?= e($issue['issue_id']) ?>/delete" class="inline"
+                data-confirm="Delete issue #<?= e($issue['issue_id']) ?> and its photos? This cannot be undone.">
+            <input type="hidden" name="csrf_token" value="<?= e($csrf_token) ?>">
+            <button type="submit" class="btn-reject">Delete</button>
+          </form>
+        <?php endif; ?>
       </div>
     </section>
   <?php endforeach; ?>

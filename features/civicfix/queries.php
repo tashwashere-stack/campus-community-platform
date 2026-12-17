@@ -123,6 +123,27 @@ final class CivicFixQueries
         return (int) $db->lastInsertId();
     }
 
+    /**
+     * Delete one issue and return the filenames of its photos, so the caller
+     * can remove them from disk after the transaction commits. Returns null
+     * when the issue does not exist.
+     *
+     * issue_image, assignment, status_history, resolution and issue_feedback
+     * all reference issue_report with ON DELETE CASCADE, so one DELETE
+     * removes the issue together with every row that belongs to it.
+     */
+    public static function deleteIssue(PDO $db, int $issueId): ?array
+    {
+        // Lock the issue row so no photo can be added while we delete it.
+        $found = run($db, "SELECT issue_id FROM issue_report WHERE issue_id = ? FOR UPDATE", [$issueId])->fetch();
+        if ($found === false) {
+            return null;
+        }
+        $files = run($db, "SELECT image_path FROM issue_image WHERE issue_id = ?", [$issueId])->fetchAll(PDO::FETCH_COLUMN);
+        run($db, "DELETE FROM issue_report WHERE issue_id = ?", [$issueId]);
+        return $files;
+    }
+
     /** Record one stored photo file (its random filename only) for an issue. */
     public static function addImage(PDO $db, int $issueId, string $filename): void
     {

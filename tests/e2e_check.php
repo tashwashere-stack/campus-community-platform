@@ -611,6 +611,47 @@ function run_checks(PDO $db, string $sessionDir, string $uploadDir): void
     $r = $nadia->get("/civicfix/images/{$firstImage}");
     check('a stored path that is not a generated name -> 404', $r['status'] === 404 && !str_contains($r['body'], 'db_password'));
 
+    // Admin-only delete. Put the real filename back first (changed above).
+    $exec('UPDATE issue_image SET image_path = ? WHERE image_id = ?', [$images[0]['image_path'], $firstImage]);
+    $issueRows = fn (int $issue): int => (int) $one('SELECT COUNT(*) AS n FROM issue_report WHERE issue_id = ?', [$issue])['n'];
+    $imageRows = fn (int $issue): int => (int) $one('SELECT COUNT(*) AS n FROM issue_image WHERE issue_id = ?', [$issue])['n'];
+    $deleteForm = "action=\"/civicfix/{$photoId}/delete\"";
+
+    $r = $anon->submit("/civicfix/{$photoId}/delete", [], false);
+    check('admin delete: signed out -> /admin/login, issue kept',
+          str_starts_with($r['location'], '/admin/login') && $issueRows($photoId) === 1);
+    $r = $nadia->submit("/civicfix/{$photoId}/delete", [], false);
+    check('admin delete: the reporter (not admin) -> 403, issue kept', $r['status'] === 403 && $issueRows($photoId) === 1);
+    $r = $rahim->submit("/civicfix/{$photoId}/delete", [], false);
+    check('admin delete: another student -> 403, issue kept', $r['status'] === 403 && $issueRows($photoId) === 1);
+    check('admin delete: non-admins see no Delete button (detail or feed)',
+          !str_contains($nadia->get("/civicfix/{$photoId}")['body'], $deleteForm)
+          && !str_contains($nadia->get('/civicfix')['body'], $deleteForm));
+
+    $civicAdmin = new Client();
+    $civicAdmin->submit('/login', ['email' => 'admin@campus.edu', 'password' => 'admin123']);
+    check('admin delete: admin sees the Delete button (detail and feed)',
+          str_contains($civicAdmin->get("/civicfix/{$photoId}")['body'], $deleteForm)
+          && str_contains($civicAdmin->get('/civicfix')['body'], $deleteForm));
+    $r = $civicAdmin->post("/civicfix/{$photoId}/delete", ['csrf_token' => 'forged-value'], false);
+    check('admin delete: forged CSRF token -> 403, issue kept', $r['status'] === 403 && $issueRows($photoId) === 1);
+
+    // A status_history row must go with the issue (ON DELETE CASCADE).
+    $exec("INSERT INTO status_history (issue_id, changed_by_user_id, old_status, new_status)
+           SELECT ?, user_id, 'Open', 'In Progress' FROM users WHERE email = 'admin@campus.edu'", [$photoId]);
+    $filesBefore = $storedFiles();
+    $r = $civicAdmin->submit("/civicfix/{$photoId}/delete", [], false);
+    check('admin delete: admin -> 303 to /civicfix', $r['status'] === 303 && $r['location'] === '/civicfix');
+    check('  ...issue, photo rows and history rows are gone', $issueRows($photoId) === 0 && $imageRows($photoId) === 0
+          && (int) $one('SELECT COUNT(*) AS n FROM status_history WHERE issue_id = ?', [$photoId])['n'] === 0);
+    check('  ...both photo files are deleted from disk', $storedFiles() === $filesBefore - 2
+          && !is_file("{$uploadDir}/{$images[0]['image_path']}") && !is_file("{$uploadDir}/{$images[1]['image_path']}"));
+    check('  ...a success message is shown', has_flash($civicAdmin->get('/civicfix'), "Issue #{$photoId} was deleted."));
+    check('  ...the issue page and its photo URL now 404', $civicAdmin->get("/civicfix/{$photoId}")['status'] === 404
+          && $civicAdmin->get("/civicfix/images/{$firstImage}")['status'] === 404);
+    check('admin delete: deleting it again -> 404', $civicAdmin->submit("/civicfix/{$photoId}/delete", [], false)['status'] === 404);
+    check('admin delete: other issues are untouched', $issueRows($plainId) === 1);
+
     // ======================= Seller menu management =========================
     echo "\n-- Seller menu: items, allergens, daily listings, ownership --\n";
     $count = fn (string $sql, array $params = []): int => (int) array_values($one($sql, $params))[0];

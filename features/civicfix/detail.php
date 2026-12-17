@@ -3,6 +3,7 @@
  * One issue (GET /civicfix/{issue_id}). Variables:
  *   $issue      row from CivicFixQueries::findIssue()
  *   $image_ids  its photo ids, served by /civicfix/images/{id}
+ * Admins also see a Delete button (POST /civicfix/{issue_id}/delete).
  */
 $title = $issue['title'] . ' · CivicFix · Campus Community Platform';
 $statusClass = match ($issue['status']) {
@@ -16,6 +17,14 @@ $statusClass = match ($issue['status']) {
 <p class="eyebrow">CivicFix issue #<?= e($issue['issue_id']) ?></p>
 <h1><?= e($issue['title']) ?></h1>
 <p><span class="status <?= e($statusClass) ?>"><?= e($issue['status']) ?></span></p>
+
+<?php if (in_array('admin', $user['roles'], true)): ?>
+  <form method="post" action="/civicfix/<?= e($issue['issue_id']) ?>/delete" class="inline"
+        data-confirm="Delete issue #<?= e($issue['issue_id']) ?> and its photos? This cannot be undone.">
+    <input type="hidden" name="csrf_token" value="<?= e($csrf_token) ?>">
+    <button type="submit" class="btn-reject">Delete issue</button>
+  </form>
+<?php endif; ?>
 
 <section class="card">
   <dl class="details">
